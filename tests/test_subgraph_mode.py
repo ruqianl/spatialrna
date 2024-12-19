@@ -1,0 +1,87 @@
+import os
+import pytest
+from spatialrna.spatialrna import SpatialRNA
+import pandas as pd
+from shutil import rmtree
+from torch_geometric.sampler import NegativeSampling
+
+def create_test_data():
+    # Create a sample dataset for testing
+    data = {
+        "gene": ["gene1", "gene1", "gene2", "gene3", "gene3", "gene3"],
+        "x": [1, 1, 2, 2, 2.5,8],
+        "y": [1, 2.0, 1, 1, 2.5,3],
+    }
+    df = pd.DataFrame(data)
+    os.makedirs("data/test_sample/raw", exist_ok=True)
+    df.to_csv("data/test_sample/raw/test_sample.csv", index=False)
+    return None
+
+def clean_test_data():
+    if os.path.exists("data/test_sample/"):
+        rmtree("data/test_sample/")
+
+def test_subgraph_mode():
+    create_test_data()
+    # process mode with subgraph, when tile was not created, throws errors
+    SpatialRNA(
+        root="data/test_sample/",
+        sample_name="test_sample",
+        radius_r=1.1,
+        tile_by_dim="y",
+        num_tiles=2,
+        dim_x="x",
+        dim_y="y",
+        load_type="blank",
+        pad_hops=0,
+        process_tile_ids=[0,1],
+        process_mode="tile",
+        one_hot_encoding={"gene1": 0, "gene2": 1, "gene3": 3},
+        log=False
+    )
+    assert os.path.exists("data/test_sample/processed/test_sample_data_tile0.pt")
+    assert os.path.exists("data/test_sample/processed/test_sample_data_tile1.pt")
+    subgraphs = SpatialRNA(
+        root="data/test_sample/",
+        sample_name="test_sample",
+        radius_r=11,
+        tile_by_dim="y",
+        num_tiles=2,
+        dim_x="x",
+        dim_y="y",
+        load_tile_id=1,
+        load_type="subgraph",
+        pad_hops=0,
+        process_tile_ids=[1],
+        process_mode="subgraph",
+        subgraph_mode="link_based",
+        num_sampled_edges=2,
+        batch_size = 2,
+        one_hot_encoding={"gene1": 0, "gene2": 1, "gene3": 3},
+        log=False
+    )
+    assert os.path.exists("data/test_sample/subgraph/test_sample_data_subgraph0.pt")
+    assert not os.path.exists("data/test_sample/subgraph/test_sample_data_subgraph1.pt")
+    subgraphs = SpatialRNA(
+        root="data/test_sample/",
+        sample_name="test_sample",
+        radius_r=1.1,
+        tile_by_dim="y",
+        dim_x="x",
+        dim_y="y",
+        num_tiles=2,
+        load_type="subgraph",
+        load_tile_id=1,
+        pad_hops=0,
+        process_tile_ids=[1],
+        process_mode="subgraph",
+        subgraph_mode="node_based",
+        num_seed_nodes=2,
+        num_walks=2,
+        one_hot_encoding={"gene1": 0, "gene2": 1, "gene3": 3},
+        log=False
+    )
+    assert os.path.exists("data/test_sample/subgraph/test_sample_data_subgraph0.pt")
+    assert not os.path.exists("data/test_sample/subgraph/test_sample_data_subgraph1.pt")
+    
+    clean_test_data()
