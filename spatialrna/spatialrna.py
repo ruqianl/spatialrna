@@ -113,6 +113,7 @@ class SpatialRNA(InMemoryDataset):
         self.num_sampled_edges = num_sampled_edges
         self.load_type = load_type
         self.process_mode = process_mode
+        self.num_seed_nodes = num_seed_nodes
         self.num_walks = num_walks
         
         assert tile_by_dim in [dim_x,dim_y]
@@ -240,33 +241,35 @@ class SpatialRNA(InMemoryDataset):
                     edge_label_index = sampled_edge_index,
                     **kwargs
                 )
-                subgraph_g = []
-                ## Get one batch as the sampled subgraph from the tissue tile
-                for batch in subgraph_loader:
-                    subgraph_g = subgraph_g + [batch]
-                    break
+                # subgraph_g = []
+                # ## Get one batch as the sampled subgraph from the tissue tile
+                # for batch in subgraph_loader:
+                #     subgraph_g = subgraph_g + [batch]
+                #     break
             elif self.subgraph_mode == "node_based":
                 if self.log:
                     print("Generating subgraphs for tile ", s_id, "Sampling ", self.num_seed_nodes, " nodes with ", self.num_walks, " random walks.")
                 random.seed(self.seed)
                 sample_nodes = random.sample(range(tile_data.x.squeeze().size()[0]),self.num_seed_nodes)
-                sample_nodes_bywalks = torch.tensor(sample_nodes * num_walks)
+                sample_nodes_bywalks = torch.tensor(sample_nodes * self.num_walks)
                 sample_nodes_bywalks = sample_nodes_bywalks.sort().values
                 from torch_cluster import random_walk
                 sampled_edges_by_random_walk = random_walk(
-                    tile_data.edge_index[0],
-                    tile_data.edge_index[1], 
+                    row = tile_data.edge_index[0],
+                    col = tile_data.edge_index[1], 
                     start = sample_nodes_bywalks, 
-                    walk_length = 1,
+                    walk_length = 1, # 1 to get immediate neighbours
                     return_edge_indices=False
                 ) 
 
                 if self.log:
-                    print("batch size ", sampled_edges_by_random_walk[1].squeeze().size()[0])
+                    print("batch size ", sampled_edges_by_random_walk.squeeze().size()[0])
+                    print("start node  ", sample_nodes_bywalks, "size " , sample_nodes_bywalks.size())
+                    print(" sampled_edges_by_random_walk ", sampled_edges_by_random_walk)
 
                 subgraph_loader  = LinkNeighborLoader(
                     data = tile_data,
-                    batch_size = sampled_edges_by_random_walk[1].squeeze().size()[0],
+                    batch_size = sampled_edges_by_random_walk.squeeze().size()[0],
                     edge_label_index = torch.stack(
                         [sampled_edges_by_random_walk[:,0],sampled_edges_by_random_walk[:,1]]
                     ),   
@@ -277,7 +280,9 @@ class SpatialRNA(InMemoryDataset):
             for batch in subgraph_loader:
                 subgraph_g = subgraph_g + [batch]
                 break
-            self.save(subgraph_g, osp.join(self.subgraph_dir,f'{self.sample_name}_subgraph_data_tile{s_id}.pt'))
+            ## simplify g before saving
+            subgraph_g = Data(x = subgraph_g[0].x, edge_index = subgraph_g[0].edge_index, edge_label_index = subgraph_g[0].edge_label_index)
+            self.save([subgraph_g], osp.join(self.subgraph_dir,f'{self.sample_name}_subgraph_data_tile{s_id}.pt'))
     def process(self)-> None:
         # Load raw data
         import numpy as np
@@ -317,9 +322,9 @@ class SpatialRNA(InMemoryDataset):
                 feature_x = torch.tensor([self.one_hot_encoding[x] for x in tile_df[self.feature_col]])
             else:
                 feature_x = torch.stack([self.one_hot_encoding[x] for x in tile_df[self.feature_col]])
-            x_pos = torch.tensor(np.array(tile_df[[ self.dim_x , self.dim_y]]))
+            xy_pos = torch.tensor(np.array(tile_df[[ self.dim_x , self.dim_y]]))
 
-            edge_index = radius_graph(x_pos, r = self.radius_r, max_num_neighbors = self.max_num_neighbors)
+            edge_index = radius_graph(xy_pos, r = self.radius_r, max_num_neighbors = self.max_num_neighbors)
 
             data_1 = Data(
                 x = feature_x, 

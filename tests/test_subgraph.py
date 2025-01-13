@@ -30,7 +30,7 @@ def test_process_order_subgraph():
     dataset = SpatialRNA(
         root="data/test_sample/",
         sample_name="test_sample",
-        radius_r=1.1,
+        radius_r=15,
         tile_by_dim="y",
         dim_x="x",
         dim_y="y",

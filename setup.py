@@ -4,7 +4,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="spatialrna",
-    version="0.1.0",
+    version="0.1.2",
     description="A package for spatial RNA graph data processing and analysis.",
     long_description=open("README.md").read(),
     long_description_content_type="text/markdown",
