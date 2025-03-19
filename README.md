@@ -33,4 +33,5 @@ pip install spatialrna
 ## Case studies
 
 https://gitlab.svi.edu.au/biocellgen-public/case_study_ipf
+
 https://gitlab.svi.edu.au/biocellgen-public/case_study_xenium_5k_panel 
