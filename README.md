@@ -29,3 +29,9 @@ pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -
 ```
 pip install spatialrna
 ```
+
+## Case studies
+
+https://gitlab.svi.edu.au/biocellgen-public/case_study_ipf
+
+https://gitlab.svi.edu.au/biocellgen-public/case_study_xenium_5k_panel 
