@@ -5,6 +5,7 @@ from collections import Counter
 import matplotlib.colors as mcolors
 import os
 import os.path as osp
+from scipy.stats import mode
 
 def get_tx_plot_df(root="multi_sample_label_pred",
                    sample_name ="lung1",
@@ -130,7 +131,7 @@ def plot_hex_bin(tx_meta,
         int_to_color = {label_to_int[k]: to_rgba(v) for k, v in cmap.items()}
         # convert data to ints
         data_vals = tx_meta[cluster_labels].map(label_to_int)
-        cmap_obj = ListedColormap([int_to_color.get(i, to_rgba(background_color))
+        cmap_obj = mcolors.ListedColormap([int_to_color.get(i, to_rgba(background_color))
                                    for i in range(len(label_to_int))])
     else:
         # numeric encoding for labels
@@ -165,4 +166,4 @@ def plot_hex_bin(tx_meta,
     cb = fig.colorbar(hb, ax=ax, orientation="vertical")
     cb.set_label("Major Cluster", fontsize=10)
 
-    return fig
+    return fig, ax 

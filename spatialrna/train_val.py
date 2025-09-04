@@ -294,7 +294,7 @@ def inference(
     for t_id in tile_id:
         data_path = osp.join(root,"processed",f'{sample_name}_data_tile{t_id}.pt')
         assert osp.exists(data_path)
-        data = torch.load(data_path)
+        data = torch.load(data_path,weights_only=True)
         data = Data(**data[0])
         subgraph_loader = NeighborLoader(
             data,

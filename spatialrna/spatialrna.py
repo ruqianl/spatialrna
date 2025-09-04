@@ -12,7 +12,7 @@ from torch_geometric.loader import LinkNeighborLoader
 
 ## feature matrix. Reduce mem and I/O by mapping gene label to int IDs. Delay mapping to 1-D tensors when training.
 ## TODO: warnings about different num_tiles, radius_r arguments if only loading not processing
-    
+
 def files_exist(files: List[str]) -> bool:
     # NOTE: We return `False` in case `files` is empty, leading to a
     # re-processing of files on every instantiation.
@@ -38,17 +38,9 @@ class SpatialRNA(InMemoryDataset):
         process_tile_ids (List[int]): Select tiles to process including generating tile graph and subgraph.
         one_hot_encoding (dict): Dictionary that mapps gene names to integer (or one-hot-encoding tensors). 
             It is essential to apply the same dictionary for all samples that are analyzed together.
-        transform (callable, optional): A function/transform that takes in an
-            :obj:`torch_geometric.data.Data` object and returns a transformed
-            version. The data object will be transformed before every access.
-            (default: :obj:`None`)
-        pre_transform (callable, optional): A function/transform that takes in
-            an :obj:`torch_geometric.data.Data` object and returns a
-            transformed version. The data object will be transformed before
-            being saved to disk. (default: :obj:`None`)
-        force_reload (bool, optional): Whether to re-process the dataset.
+        force_reload (bool, optional): Whether to re-generate and overwrite the existing tile data.
             (default: :obj:`False`)
-        force_resample (bool, optional): Whether to re-process the tile dataset to generate subgraphs.
+        force_resample (bool, optional): Whether to re-generate and overwrite the existing subgraph data.
             (default: :obj:`False`)
         subgraph_mode (str): The mode of subgraph generation can be either "link_based" or "node_based".
             (default: :obj:`link_based`)   
@@ -57,7 +49,9 @@ class SpatialRNA(InMemoryDataset):
             (default: :obj:`5000`)   
         num_walks:(int, optional): Number of walks for generating subgraphs.
             (default: :obj:`5`) 
-    
+        pred_label_col: (str): The column name that stores the classification label i.e., cell type. (default: None)
+        pred_label_map: (dict): A label id to int id categories mapping dictionary. For example, map 10 cell types to 0 - 9 (default: None)
+        pred_label_cell_id_col: (str): The column name that stores the segmentation cell id. It is used for making transcript graphs isolated by segmentation boundaries. (default: None)
         log (bool, optional): Whether to print any console output while
             downloading and processing the dataset. (default: :obj:`True`)
         **kwargs (optional): Additional arguments of
@@ -88,6 +82,9 @@ class SpatialRNA(InMemoryDataset):
         pre_transform = None,
         force_reload: bool = False,
         force_resample: bool = False,
+        pred_label_col: str  = None,
+        pred_label_map: dict  = None,
+        pred_label_cell_id_col: str  = None,
         log: bool= True,
         seed: int = 100,
         **kwargs,
@@ -115,9 +112,8 @@ class SpatialRNA(InMemoryDataset):
         self.process_mode = process_mode
         self.num_seed_nodes = num_seed_nodes
         self.num_walks = num_walks
-        
         assert tile_by_dim in [dim_x,dim_y]
-        assert one_hot_encoding is not None
+        
         
         self.dim_x = dim_x
         self.dim_y = dim_y
@@ -130,16 +126,22 @@ class SpatialRNA(InMemoryDataset):
             self.process_tile_ids = [load_tile_id]
         else:
             self.process_tile_ids = process_tile_ids
+        self.pred_label_col = pred_label_col
+        if self.pred_label_col is not None:
+            assert pred_label_map is not None, "Running with prediction model, pred_label_map is required."
+            self.pred_label_map = pred_label_map
+        self.pred_label_cell_id_col = pred_label_cell_id_col
+
         # super init, process tiles, if tiles.pt not exist, and regenerate if force_reload=True.
         super().__init__(root, transform, pre_transform,force_reload=force_reload, log=log)
         # subsequently generates the subgraphs if requested
         if process_mode == "subgraph":
             self.generate_subgraph(**kwargs)
+        else:
+            assert one_hot_encoding is not None
 
         if load_type == 'subgraph':
             load_file_name = osp.join(self.subgraph_dir,f'{self.sample_name}_subgraph_data_tile{self.load_tile_id}.pt')
-            # if self.force_resample or not files_exist([load_file_name]):
-            #     self.generate_subgraph(**kwargs)
         elif load_type == 'tile':
             load_file_name = osp.join(self.processed_dir,f'{self.sample_name}_data_tile{self.load_tile_id}.pt')
         else:
@@ -153,8 +155,7 @@ class SpatialRNA(InMemoryDataset):
         else:
             print(load_file_name," not exist, nothing loaded")
         None
-        
-
+    
     @property
     def subgraph_dir(self) -> str:
         return osp.join(self.root,"subgraph")
@@ -227,10 +228,10 @@ class SpatialRNA(InMemoryDataset):
                 print("Loading processed data tile for subgraphing ", osp.join(self.processed_dir,f'{self.sample_name}_data_tile{s_id}.pt'))
 
             tile_data = torch.load(osp.join(self.processed_dir,f'{self.sample_name}_data_tile{s_id}.pt'),weights_only=True)
-            print("load tile data from ", osp.join(self.processed_dir,f'{self.sample_name}_data_tile{s_id}.pt'))
+            if self.log:
+                print("load tile data from ", osp.join(self.processed_dir,f'{self.sample_name}_data_tile{s_id}.pt'))
             tile_data = Data(**tile_data[0])
             print(tile_data)
-
             if self.subgraph_mode == "link_based":
                 if self.log:
                     print("Generating subgraphs for tile ", s_id, "Sampling " ,self.num_sampled_edges, " edges") 
@@ -241,11 +242,7 @@ class SpatialRNA(InMemoryDataset):
                     edge_label_index = sampled_edge_index,
                     **kwargs
                 )
-                # subgraph_g = []
-                # ## Get one batch as the sampled subgraph from the tissue tile
-                # for batch in subgraph_loader:
-                #     subgraph_g = subgraph_g + [batch]
-                #     break
+
             elif self.subgraph_mode == "node_based":
                 if self.log:
                     print("Generating subgraphs for tile ", s_id, "Sampling ", self.num_seed_nodes, " nodes with ", self.num_walks, " random walks.")
@@ -265,7 +262,7 @@ class SpatialRNA(InMemoryDataset):
                 if self.log:
                     print("batch size ", sampled_edges_by_random_walk.squeeze().size()[0])
                     print("start node  ", sample_nodes_bywalks, "size " , sample_nodes_bywalks.size())
-                    print(" sampled_edges_by_random_walk ", sampled_edges_by_random_walk)
+                    print("sampled_edges_by_random_walk ", sampled_edges_by_random_walk)
 
                 subgraph_loader  = LinkNeighborLoader(
                     data = tile_data,
@@ -275,14 +272,15 @@ class SpatialRNA(InMemoryDataset):
                     ),   
                     **kwargs
                 )   
-            subgraph_g = []
-            ## Get one batch as the sampled subgraph from the tissue tile
-            for batch in subgraph_loader:
-                subgraph_g = subgraph_g + [batch]
-                break
-            ## simplify g before saving
-            subgraph_g = Data(x = subgraph_g[0].x, edge_index = subgraph_g[0].edge_index, edge_label_index = subgraph_g[0].edge_label_index)
-            self.save([subgraph_g], osp.join(self.subgraph_dir,f'{self.sample_name}_subgraph_data_tile{s_id}.pt'))
+            ## When use supply NegativeSampling, there is no edge_label_index returned. but neg_src and neg_pos_index
+            # Get one batch as the sampled subgraph from the tissue tile
+            batch = next(iter(subgraph_loader))
+            self.save(
+                [batch],
+                osp.join(self.subgraph_dir, f"{self.sample_name}_subgraph_data_tile{s_id}.pt")
+            )
+
+
     def process(self)-> None:
         # Load raw data
         import numpy as np
@@ -317,19 +315,37 @@ class SpatialRNA(InMemoryDataset):
             tile_df = pd.concat([tile_df,padding_df])
             if self.log:
                 print("core area plus paddings, shape ", tile_df.shape)
-            
+            # Sort dataframe by the cell id column, which is used to form batch_id for radius_graph function
+            if self.pred_label_cell_id_col is not None:
+                tile_df = tile_df.sort_values(by=self.pred_label_cell_id_col).reset_index(drop=True)
             if isinstance(next(iter(self.one_hot_encoding.items()))[1],int):
                 feature_x = torch.tensor([self.one_hot_encoding[x] for x in tile_df[self.feature_col]])
             else:
                 feature_x = torch.stack([self.one_hot_encoding[x] for x in tile_df[self.feature_col]])
-            xy_pos = torch.tensor(np.array(tile_df[[ self.dim_x , self.dim_y]]))
-
-            edge_index = radius_graph(xy_pos, r = self.radius_r, max_num_neighbors = self.max_num_neighbors)
-
+            xy_pos = torch.tensor(
+                tile_df[[self.dim_x, self.dim_y]].values,
+                dtype=torch.float
+            )
+            if self.pred_label_cell_id_col is not None:
+                ## self.pred_label_cell_id_col needs to be sorted. [0,1,0,1] won't work
+                batch = torch.tensor(tile_df[self.pred_label_cell_id_col].values, dtype=torch.long)
+                edge_index = radius_graph(
+                    xy_pos,
+                    r=self.radius_r,
+                    max_num_neighbors=self.max_num_neighbors,
+                    batch=batch
+                )
+            else:
+                edge_index = radius_graph(
+                    xy_pos,
+                    r=self.radius_r,
+                    max_num_neighbors=self.max_num_neighbors
+                )
             data_1 = Data(
                 x = feature_x, 
                 edge_index = edge_index, 
                 trans_id = torch.tensor(list(tile_df.trans_id)),
                 core_mask = torch.tensor(list(tile_df.core_mask)))
-
+            if self.pred_label_col is not None:
+                data_1.y = torch.tensor(tile_df[self.pred_label_col].map(self.pred_label_map).values)   
             self.save([data_1], osp.join(self.processed_dir,f'{self.sample_name}_data_tile{tile}.pt'))
