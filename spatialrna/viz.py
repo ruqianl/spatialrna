@@ -6,6 +6,7 @@ import matplotlib.colors as mcolors
 import os
 import os.path as osp
 from scipy.stats import mode
+import cv2
 
 def get_tx_plot_df(root="multi_sample_label_pred",
                    sample_name ="lung1",
@@ -33,8 +34,6 @@ def get_tx_plot_df(root="multi_sample_label_pred",
     tx_meta["cluster_labels"] = cluster_res_df["cluster_labels"].values
     
     return tx_meta
-    
-
 def plot_pixel(tx_meta,
                pixel_size: float = 10,
                min_points: int = 5,
@@ -43,57 +42,76 @@ def plot_pixel(tx_meta,
                cluster_labels="cluster_labels",
                figsize=(8, 8),
                cmap=None,
+               join_method="avg",  # "avg" or "major"
                background_color="white",
+               output_path=None,
                **kwargs):
     """
-    Pixelate points and color each pixel by the majority cluster label.
+    Pixelate points and color each pixel by either:
+      - average RGB of all points ("avg"), or
+      - major label color ("major").
     Pixels with < min_points are set to background.
-
-    Returns
-    -------
-    fig, ax : matplotlib Figure and Axes
-        You can call `fig.show()` or `plt.show()` outside the function.
     """
-    fig, ax = plt.subplots(1, 1, figsize=figsize, **kwargs)
+    if not isinstance(cmap, dict):
+        raise ValueError("cmap must be a dict mapping cluster labels to hex colors")
+    if join_method not in {"avg", "major"}:
+        raise ValueError("join_method must be 'avg' or 'major'")
+
+    tx_meta = tx_meta.copy()
+
+    # Map cluster labels → RGB (0-1 range)
+    tx_meta['RGB'] = tx_meta[cluster_labels].map(
+        lambda lbl: mcolors.to_rgb(cmap.get(lbl, background_color))
+    )
+    tx_meta[['R', 'G', 'B']] = pd.DataFrame(tx_meta['RGB'].tolist(), index=tx_meta.index)
 
     # Compute pixel indices
-    tx_meta = tx_meta.copy()
     tx_meta['px'] = (tx_meta[x] // pixel_size).astype(int)
     tx_meta['py'] = (tx_meta[y] // pixel_size).astype(int)
 
-    # Majority label if >= min_points, else NaN
-    def majority_label(vals):
-        if len(vals) < min_points:
-            return np.nan
-        return Counter(vals).most_common(1)[0][0]
+    # Function to compute pixel color per group
+    def pixel_color(df):
+        if len(df) < min_points:
+            return pd.Series([np.nan, np.nan, np.nan], index=['R','G','B'])
+        if join_method == "avg":
+            return pd.Series([df['R'].mean(), df['G'].mean(), df['B'].mean()], index=['R','G','B'])
+        else:  # "major"
+            major_label = df[cluster_labels].mode().iloc[0]
+            return pd.Series(mcolors.to_rgb(cmap.get(major_label, background_color)), index=['R','G','B'])
 
-    pixel_group = tx_meta.groupby(['px', 'py'])[cluster_labels].agg(majority_label)
-    pixel_df = pixel_group.reset_index()
 
+    # Only keep the columns needed by pixel_color
+    subset = tx_meta[['px', 'py', 'R', 'G', 'B', cluster_labels]]
+    # Group by px, py and apply pixel_color
+    pixel_df = (
+        subset.groupby(['px', 'py'])[['R','G','B', cluster_labels]]
+        .apply(pixel_color)
+        .reset_index()
+    )
     # Pivot into 2D grid
-    pivot = pixel_df.pivot(index='py', columns='px', values=cluster_labels)
-    pivot = pivot.iloc[::-1]  # flip y for correct orientation
+    pivot_r = pixel_df.pivot(index='py', columns='px', values='R').iloc[::-1]
+    pivot_g = pixel_df.pivot(index='py', columns='px', values='G').iloc[::-1]
+    pivot_b = pixel_df.pivot(index='py', columns='px', values='B').iloc[::-1]
 
-    # Handle colors
-    if isinstance(cmap, dict):
-        img = np.full(pivot.shape + (4,), mcolors.to_rgba(background_color), dtype=float)
-        for label, hexcolor in cmap.items():
-            mask = (pivot == label).values
-            img[mask] = mcolors.to_rgba(hexcolor)
+    img = np.dstack([pivot_r, pivot_g, pivot_b])
+
+    # Fill NaNs with background color
+    bg_rgb = np.array(mcolors.to_rgb(background_color))
+    nan_mask = np.isnan(img)
+    img[nan_mask] = np.take(bg_rgb, nan_mask.nonzero()[2])
+
+    if output_path is None:
+        fig, ax = plt.subplots(1, 1, figsize=figsize, **kwargs)
         ax.imshow(img, interpolation="none", origin="upper")
+        ax.axis("off")
+        ax.set_title(f"Pixelated ({join_method}) (min_points={min_points})")
+        return fig, ax
     else:
-        labels_unique = sorted(tx_meta[cluster_labels].dropna().unique())
-        label_to_int = {l: i for i, l in enumerate(labels_unique)}
-        data_int = pivot.replace(label_to_int)
-        cmap_obj = plt.cm.get_cmap(cmap or 'tab10', len(labels_unique))
-        cmap_obj.set_bad(color=background_color)
-        ax.imshow(data_int, cmap=cmap_obj, interpolation='none', origin="upper")
-
-    ax.set_title(f"Pixelated Labels (min_points={min_points})")
-    ax.axis("off")
-
-    return fig, ax
-
+        # Convert to uint8 and BGR for OpenCV
+        img_uint8 = np.clip(img*255, 0, 255).astype(np.uint8)
+        img_bgr = cv2.cvtColor(img_uint8, cv2.COLOR_RGB2BGR)
+        cv2.imwrite(output_path, img_bgr)
+        print(f"Saved pixelated RGB image to {output_path}")
 
 
 def plot_hex_bin(tx_meta,
@@ -128,11 +146,12 @@ def plot_hex_bin(tx_meta,
         # map labels → ints for hexbin
         labels_unique = sorted(tx_meta[cluster_labels].dropna().unique())
         label_to_int = {lbl: i for i, lbl in enumerate(labels_unique)}
-        int_to_color = {label_to_int[k]: to_rgba(v) for k, v in cmap.items()}
+        int_to_color = {label_to_int[k]: mcolors.to_rgba(v) for k, v in cmap.items()}
         # convert data to ints
         data_vals = tx_meta[cluster_labels].map(label_to_int)
-        cmap_obj = mcolors.ListedColormap([int_to_color.get(i, to_rgba(background_color))
+        cmap_obj = mcolors.ListedColormap([int_to_color.get(i, mcolors.to_rgba(background_color))
                                    for i in range(len(label_to_int))])
+        
     else:
         # numeric encoding for labels
         labels_unique = sorted(tx_meta[cluster_labels].dropna().unique())
@@ -161,6 +180,7 @@ def plot_hex_bin(tx_meta,
     for spine in ["left", "bottom"]:
         ax.spines[spine].set_linewidth(1.5)
     ax.grid(False)
+    ax.set_aspect('equal', adjustable='box') # or 'datalim'
 
     # colorbar
     cb = fig.colorbar(hb, ax=ax, orientation="vertical")

@@ -114,7 +114,7 @@ def train(
         train_loader (torch.utils.data.DataLoader): Loader with training graphs.
         device (torch.device): Device for computation.
         num_classes (int): Number of node feature classes (for one-hot encoding).Equals the number of unique gene ids in all samples.
-        optimizer:Torch optimier, eg. torch.optim.Adam(model.parameters(), lr=0.001)
+        optimizer: Torch optimizer, eg. torch.optim.Adam(model.parameters(), lr=0.001)
         batch_size (int, optional): Mini-batch size. Defaults to 2048.
         num_neighbors (list[int], optional): Neighbor sampling sizes. Defaults to [20, 10].
         verbose (bool, optional): Show progress bars. Defaults to True.
@@ -294,7 +294,7 @@ def inference(
     for t_id in tile_id:
         data_path = osp.join(root,"processed",f'{sample_name}_data_tile{t_id}.pt')
         assert osp.exists(data_path)
-        data = torch.load(data_path,weights_only=True)
+        data = torch.load(data_path)
         data = Data(**data[0])
         subgraph_loader = NeighborLoader(
             data,

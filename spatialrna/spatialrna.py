@@ -328,7 +328,8 @@ class SpatialRNA(InMemoryDataset):
             )
             if self.pred_label_cell_id_col is not None:
                 ## self.pred_label_cell_id_col needs to be sorted. [0,1,0,1] won't work
-                batch = torch.tensor(tile_df[self.pred_label_cell_id_col].values, dtype=torch.long)
+                codes, uniques = pd.factorize(tile_df[self.pred_label_cell_id_col])
+                batch = torch.tensor(codes, dtype=torch.long)
                 edge_index = radius_graph(
                     xy_pos,
                     r=self.radius_r,
