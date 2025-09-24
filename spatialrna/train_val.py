@@ -240,7 +240,7 @@ def train_label_pred(
             shuffle=True,
             num_neighbors=num_neighbors,
             input_nodes=train_mask,
-            subgraph_type = "induced"
+            subgraph_type = "bidirectional"
         )
 
         for batch in tqdm(train_mini_loader, disable=not verbose):
