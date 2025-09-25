@@ -22,6 +22,14 @@ pip install torch_geometric==2.6.1
 
 pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f https://data.pyg.org/whl/torch-2.4.0+cu124.html
 
+## clustering and plotting requires
+
+pip install tqdm \
+            scipy \
+            scikit-learn \
+            pandas \
+            matplotlib \
+            opencv-python 
 ```
 
 ## Install spatialrna
@@ -30,8 +38,6 @@ pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -
 pip install spatialrna
 ```
 
-## Case studies
+## Documentations
 
-https://gitlab.svi.edu.au/biocellgen-public/case_study_ipf
-
-https://gitlab.svi.edu.au/biocellgen-public/case_study_xenium_5k_panel 
+https://ruqianl.github.io/spatialrna_docs/
